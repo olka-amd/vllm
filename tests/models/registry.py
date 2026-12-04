@@ -540,6 +540,10 @@ _TEXT_GENERATION_EXAMPLE_MODELS = {
     ),
     "Qwen2MoeForCausalLM": _HfExamplesInfo("Qwen/Qwen1.5-MoE-A2.7B-Chat"),
     "Qwen3ForCausalLM": _HfExamplesInfo("Qwen/Qwen3-8B"),
+    "Qwen3ForBranchPrefill": _HfExamplesInfo(
+        "Qwen/Qwen3-0.6B",
+        hf_overrides={"architectures": ["Qwen3ForBranchPrefill"]},
+    ),
     "Qwen3MoeForCausalLM": _HfExamplesInfo("Qwen/Qwen3-30B-A3B"),
     "Qwen3_5ForCausalLM": _HfExamplesInfo("vllm/Qwen3.5-0.8B-text-only"),
     "Qwen3_5MoeForCausalLM": _HfExamplesInfo(

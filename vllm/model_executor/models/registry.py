@@ -640,6 +640,7 @@ _MULTIMODAL_MODELS = {
         "Qwen3_5ForConditionalGeneration",
     ),
     "Qwen3_5ForSlotDecision": ("qwen3_5_slot", "Qwen3_5ForSlotDecision"),
+    "Qwen3ForBranchPrefill": ("qwen3_branch_prefill", "Qwen3ForBranchPrefill"),
     "Qwen3_5MoeForConditionalGeneration": (
         "vllm.models.qwen3_5",
         "Qwen3_5MoeForConditionalGeneration",

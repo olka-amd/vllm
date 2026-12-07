@@ -399,24 +399,40 @@ def test_qsa_selection_uses_portable_topk_on_rocm(
 
 
 @requires_qsa_kernels
+@pytest.mark.parametrize("cdna_version", [3, 4])
 @pytest.mark.parametrize("use_fp8", [False, True])
 @pytest.mark.parametrize(
     "num_rows,num_query_heads,num_kv_heads,page_size",
     [
-        pytest.param(1, 24, 2, 1792, id="tp1_split64"),
-        pytest.param(16, 12, 1, 1792, id="tp2_split32"),
-        pytest.param(32, 6, 1, 1024, id="tp4_split8"),
-        pytest.param(257, 6, 1, 1024, id="tp4_split4"),
-        pytest.param(513, 6, 1, 1024, id="tp4_split1"),
+        pytest.param(1, 24, 2, 1792, id="tp1_p2"),
+        pytest.param(257, 24, 2, 1792, id="tp1_p514"),
+        pytest.param(16, 12, 1, 1792, id="tp2_p16"),
+        pytest.param(513, 12, 1, 1792, id="tp2_p513"),
+        pytest.param(8, 6, 1, 1024, id="tp4_p8"),
+        pytest.param(32, 6, 1, 1024, id="tp4_p32"),
+        pytest.param(128, 6, 1, 1024, id="tp4_p128"),
+        pytest.param(129, 6, 1, 1024, id="tp4_p129"),
+        pytest.param(257, 6, 1, 1024, id="tp4_p257"),
+        pytest.param(513, 6, 1, 1024, id="tp4_p513"),
+        pytest.param(2048, 6, 1, 1024, id="tp4_p2048"),
+        pytest.param(1, 3, 1, 1024, id="tp8_p1"),
+        pytest.param(513, 3, 1, 1024, id="tp8_p513"),
+        pytest.param(140, 16, 2, 1088, id="qwen4_tp1_decode"),
+        pytest.param(513, 16, 2, 1088, id="qwen4_tp1_split1"),
     ],
 )
 def test_qsa_sparse_paged_attention_matches_reference(
+    monkeypatch: pytest.MonkeyPatch,
+    cdna_version: int,
     num_rows: int,
     num_query_heads: int,
     num_kv_heads: int,
     page_size: int,
     use_fp8: bool,
+    query_gain: float = 1.0,
 ) -> None:
+    # Every CDNA version's launch profile runs on any ROCm GPU.
+    monkeypatch.setattr(qsa_ops, "get_cdna_version", lambda: cdna_version)
     torch.manual_seed(2)
     head_dim = 256
     num_requests = 2
@@ -426,9 +442,9 @@ def test_qsa_sparse_paged_attention_matches_reference(
     indexer_budget = 2048
     indexer_compress_ratio = 4
     selection_width = indexer_budget + indexer_compress_ratio - 1
-    q = torch.randn(
-        num_rows, num_query_heads, head_dim, device="cuda", dtype=torch.bfloat16
-    )
+    q = (
+        torch.randn(num_rows, num_query_heads, head_dim, device="cuda") * query_gain
+    ).to(torch.bfloat16)
     kv_cache = torch.randn(
         num_cache_blocks,
         page_size,
@@ -437,6 +453,7 @@ def test_qsa_sparse_paged_attention_matches_reference(
         device="cuda",
         dtype=torch.bfloat16,
     )
+    kv_cache[..., :head_dim] /= query_gain
     if use_fp8:
         fp8_dtype = current_platform.fp8_dtype()
         # The kernel's contract is that the cache already holds values in
@@ -510,6 +527,42 @@ def test_qsa_sparse_paged_attention_matches_reference(
     )
 
     torch.testing.assert_close(actual, expected, rtol=2e-2, atol=2e-2)
+    # The elementwise bound misses a dropped hi/lo half of the FP8 dots.
+    relative_l2 = (
+        (actual.float() - expected.float()).norm() / expected.float().norm()
+    )
+    assert relative_l2 < 5e-3, f"rel L2 {relative_l2:.2e}"
+
+
+@requires_qsa_kernels
+@pytest.mark.parametrize("cdna_version", [3, 4])
+@pytest.mark.parametrize(
+    "num_rows,num_query_heads,num_kv_heads,page_size",
+    [
+        pytest.param(8, 6, 1, 1024, id="tp4_p8"),
+        pytest.param(513, 6, 1, 1024, id="tp4_p513"),
+    ],
+)
+def test_qsa_sparse_paged_attention_fp8_large_queries(
+    monkeypatch: pytest.MonkeyPatch,
+    cdna_version: int,
+    num_rows: int,
+    num_query_heads: int,
+    num_kv_heads: int,
+    page_size: int,
+) -> None:
+    # Query maxima exceed both e4m3 maxima; reciprocal-scaled keys keep the
+    # scores unchanged and expose an unscaled query cast.
+    test_qsa_sparse_paged_attention_matches_reference(
+        monkeypatch,
+        cdna_version,
+        num_rows,
+        num_query_heads,
+        num_kv_heads,
+        page_size,
+        use_fp8=True,
+        query_gain=256.0,
+    )
 
 
 @requires_qsa_kernels

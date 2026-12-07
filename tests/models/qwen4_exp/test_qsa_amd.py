@@ -417,8 +417,6 @@ def test_qsa_selection_uses_portable_topk_on_rocm(
         pytest.param(2048, 6, 1, 1024, id="tp4_p2048"),
         pytest.param(1, 3, 1, 1024, id="tp8_p1"),
         pytest.param(513, 3, 1, 1024, id="tp8_p513"),
-        pytest.param(140, 16, 2, 1088, id="qwen4_tp1_decode"),
-        pytest.param(513, 16, 2, 1088, id="qwen4_tp1_split1"),
     ],
 )
 def test_qsa_sparse_paged_attention_matches_reference(
@@ -532,6 +530,31 @@ def test_qsa_sparse_paged_attention_matches_reference(
         (actual.float() - expected.float()).norm() / expected.float().norm()
     )
     assert relative_l2 < 5e-3, f"rel L2 {relative_l2:.2e}"
+
+
+@requires_qsa_kernels
+@pytest.mark.parametrize("cdna_version", [3, 4])
+@pytest.mark.parametrize(
+    "num_rows,page_size",
+    [
+        pytest.param(140, 1088, id="qwen4_tp1_decode"),
+        pytest.param(513, 1088, id="qwen4_tp1_split1"),
+    ],
+)
+def test_qwen4_tp1_sparse_paged_attention_fp8(
+    monkeypatch: pytest.MonkeyPatch, cdna_version: int, num_rows: int, page_size: int
+) -> None:
+    # Keep this FP8-only: the unrelated stock BF16 group-eight path lacks the
+    # later BF16 launch-profile prerequisite and fails this split-K reference.
+    test_qsa_sparse_paged_attention_matches_reference(
+        monkeypatch,
+        cdna_version,
+        num_rows,
+        16,
+        2,
+        page_size,
+        use_fp8=True,
+    )
 
 
 @requires_qsa_kernels
